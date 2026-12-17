@@ -1,8 +1,6 @@
-## v1.19.4-pre.5 (prerelease)
+## v1.19.4 (patch)
 
-Changes since v1.19.4-pre.4:
+Changes since v1.19.3:
 
-- Bump TestableIO.System.IO.Abstractions.TestingHelpers from 23.1.0 to 23.1.1 (dependabot[bot])
-- Bump TestableIO.System.IO.Abstractions.Wrappers from 23.1.0 to 23.1.1 (dependabot[bot])
-- Bump TestableIO.System.IO.Abstractions from 23.1.0 to 23.1.1 (dependabot[bot])
+- Pin System.Text.Json to 10.0.16 and enable transitive pinning (#399) (matt-edmondson)
 
