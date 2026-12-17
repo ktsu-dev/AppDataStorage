@@ -405,6 +405,28 @@ public sealed class AppDataTests
 		AssertFileExists(appData.FilePath, "File should be saved upon disposal.");
 	}
 
+	internal sealed class SharedSettings : AppData<SharedSettings>
+	{
+		public int Volume { get; set; }
+	}
+
+	[TestMethod]
+	public void TestDisposeFlushesTheSharedInstanceWithoutDisablingLaterSaves()
+	{
+		SharedSettings settings = SharedSettings.Get();
+		settings.Volume = 1;
+		settings.QueueSave();
+		settings.Dispose();
+
+		settings.Volume = 2;
+		settings.QueueSave();
+		settings.Dispose();
+
+		SharedSettings? saved = JsonSerializer.Deserialize<SharedSettings>(
+			AppData.FileSystem.File.ReadAllText(settings.FilePath), AppData.JsonSerializerOptions);
+		Assert.AreEqual(2, saved?.Volume);
+	}
+
 	[TestMethod]
 	public void TestDisposeDoesNotSaveIfNoSaveQueued()
 	{
