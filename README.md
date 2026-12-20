@@ -19,7 +19,7 @@
 - **Easy-to-use API**: Inherit from `AppData<T>` and get automatic JSON persistence with `LoadOrCreate()`, `Save()`, and `Get()`.
 - **Automatic Backup**: Creates backup files before overwriting to prevent data loss, with timestamped collision handling.
 - **Safe Write Pattern**: Writes to a temporary file and flushes it to disk, then replaces the original in one step, so a crash or power loss leaves either the old or the new file, never an empty one.
-- **Debounced Saves**: `QueueSave()` and `SaveIfRequired()` prevent frequent file writes with a 3-second debounce window.
+- **Debounced Saves**: `QueueSave()` and `SaveIfRequired()` prevent frequent file writes with a 3-second debounce window, and a queued save is never held back more than 15 seconds.
 - **Thread-Safe Operations**: All file operations are synchronized with lock objects (uses `Lock` type on .NET 9+, `object` on earlier versions).
 - **Singleton Access**: `Get()` provides lazy-initialized, singleton-like access to your app data instance.
 - **Custom Storage Locations**: Support for custom subdirectories and file names via `LoadOrCreate()` overloads, and for an arbitrary absolute directory via `LoadOrCreateIn()`.
@@ -138,7 +138,7 @@ var isolated = MySettings.LoadOrCreateIn(AbsoluteDirectoryPath.Create("/srv/myap
 
 ### Queued and Debounced Saving
 
-For scenarios with frequent updates (e.g., UI-driven changes), use `QueueSave()` to schedule a save that is debounced with a 3-second threshold. Call `SaveIfRequired()` periodically (e.g., in a game loop or timer) to flush queued saves.
+For scenarios with frequent updates (e.g., UI-driven changes), use `QueueSave()` to schedule a save that is debounced with a 3-second threshold. Call `SaveIfRequired()` periodically (e.g., in a game loop or timer) to flush queued saves. A save queued again and again, less than 3 seconds apart, is still written once 15 seconds have passed since it was first queued, so a crash cannot lose a whole uninterrupted editing session.
 
 ```csharp
 using ktsu.AppDataStorage;

@@ -6,6 +6,7 @@ namespace ktsu.AppDataStorage.Test;
 
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Net.Sockets;
@@ -480,6 +481,42 @@ public sealed class AppDataTests
 		appData.SaveIfRequired();
 
 		AssertFileExists(appData.FilePath, "The debounce should elapse on real time, not on a wall clock that was set back.");
+	}
+
+	[TestMethod]
+	public void TestSaveIfRequiredSavesAfterTheMaxWaitThoughQueuesKeepComing()
+	{
+		using TestAppData appData = CreateTestAppDataWithContent(TestDataString);
+		appData.QueueSave();
+
+		// Stand in for a save first queued longer ago than the maximum wait, and queued again ever since,
+		// each time less than the debounce after the last (ktsu-dev/AppDataStorage#329).
+		appData.FirstQueuedTimestamp -= (long)((appData.SaveMaxWaitTime.TotalSeconds + 1) * Stopwatch.Frequency);
+		for (int i = 0; i < 3; i++)
+		{
+			appData.QueueSave();
+			appData.SaveIfRequired();
+		}
+
+		AssertFileExists(appData.FilePath, "A save queued again and again must still be written once the maximum wait has passed.");
+	}
+
+	[TestMethod]
+	public void TestQueueSaveKeepsTheFirstQueuedTimeUntilASave()
+	{
+		using TestAppData appData = CreateTestAppDataWithContent(TestDataString);
+		appData.QueueSave();
+		long first = appData.FirstQueuedTimestamp;
+
+		appData.QueueSave();
+		Assert.AreEqual(first, appData.FirstQueuedTimestamp, "A queue while one is outstanding must not restart the maximum wait.");
+
+		appData.SaveIfRequired();
+		AssertFileDoesNotExist(appData.FilePath, "A fresh queue must still wait for the debounce.");
+
+		appData.Save();
+		appData.QueueSave();
+		Assert.IsGreaterThan(first, appData.FirstQueuedTimestamp, "The first queue after a save must restart the maximum wait.");
 	}
 
 	[TestMethod]

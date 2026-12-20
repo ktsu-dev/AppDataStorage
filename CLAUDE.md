@@ -65,7 +65,7 @@ copy.Save();
 
 - Files stored in `%APPDATA%/{AppDomain.FriendlyName}/` as `{class_name_snake_case}.json`
 - Thread-safe with lock objects (uses `Lock` type on .NET 9+, `object` on earlier versions)
-- Debounced saves via `QueueSave()` / `SaveIfRequired()` (3-second debounce, timed with `Stopwatch.GetTimestamp()` so a wall-clock step back cannot hold a save back)
+- Debounced saves via `QueueSave()` / `SaveIfRequired()` (3-second debounce, timed with `Stopwatch.GetTimestamp()` so a wall-clock step back cannot hold a save back). `SaveIfRequired()` also saves once 15 s (`SaveMaxWaitTime`) have passed since the outstanding save was first queued (`FirstQueuedTimestamp`), so `QueueSave()` on every change cannot starve it (ktsu-dev/AppDataStorage#329)
 - Whether a save is outstanding is the `HasQueuedSave` flag, set by `QueueSave()` and cleared by a successful `Save()`. It is not `SaveQueuedTime > LastSaveTime`: `DateTime.UtcNow` advances in whole microseconds on macOS, so a queue straight after a save can read the same instant and would be dropped
 - Automatic backup files (`.bk` suffix) with timestamped collision handling
 - Safe write pattern: write `.tmp` and flush it to disk, then `File.Replace` it over the final file (keeping `.bk` until done), or move it into place when there is no final file yet. On Unix (.NET 8+ builds) a stale `.tmp` is deleted and the new one is created (`CreateNew`) with the existing file's permissions as its `UnixCreateMode`, then set to exactly that mode (which only undoes the umask), so a 0600 file stays 0600 and no other account can open the `.tmp` while it is wider (ktsu-dev/AppDataStorage#380)
