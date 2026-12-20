@@ -111,7 +111,11 @@ public static class AppData
 	{
 		try
 		{
-			JsonSerializer.Deserialize<T>(jsonString, JsonSerializerOptions)?.Dispose();
+			// Discard, not Dispose: a setter, constructor or IJsonOnDeserialized callback that calls QueueSave()
+			// queues a save on this throwaway copy, and Dispose() would run it, reading back again without end
+			// (ktsu-dev/AppDataStorage#402). The copy has no Root or file name either, so its save would land
+			// at the default path rather than the file being saved.
+			JsonSerializer.Deserialize<T>(jsonString, JsonSerializerOptions)?.DiscardWithoutSaving();
 		}
 		catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException or NotSupportedException)
 		{
@@ -882,6 +886,33 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 				processExitHandler = (sender, e) => Dispose();
 				AppDomain.CurrentDomain.ProcessExit += processExitHandler;
 			}
+		}
+	}
+
+	/// <summary>
+	/// Gets a value indicating whether this instance currently holds a process-exit handler.
+	/// </summary>
+	internal bool IsProcessExitHooked
+	{
+		get
+		{
+			lock (Lock)
+			{
+				return processExitHandler is not null;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Disposes an instance that must never be written, such as the copy <see cref="AppData.EnsureReadsBack{T}"/>
+	/// reads back: a queued save is dropped and its process-exit handler released, without saving.
+	/// </summary>
+	internal void DiscardWithoutSaving()
+	{
+		lock (Lock)
+		{
+			HasQueuedSave = false;
+			Dispose(disposing: true);
 		}
 	}
 
