@@ -592,6 +592,11 @@ public static class AppData
 		{
 			appData.SaveQueuedTime = DateTime.UtcNow;
 			appData.SaveQueuedTimestamp = Stopwatch.GetTimestamp();
+			if (!appData.HasQueuedSave)
+			{
+				appData.FirstQueuedTimestamp = appData.SaveQueuedTimestamp;
+			}
+
 			appData.HasQueuedSave = true;
 			appData.EnsureDisposeOnExit();
 		}
@@ -610,7 +615,9 @@ public static class AppData
 		lock (AppData<T>.Lock)
 		{
 			//debounce the save requests and avoid saving multiple times per frame or multiple frames in a row
-			if (appData.IsSaveQueued() && appData.IsDoubounceTimeElapsed())
+			// The maximum wait stops a stream of QueueSave() calls less than the debounce apart from putting
+			// the save off for good (ktsu-dev/AppDataStorage#329).
+			if (appData.IsSaveQueued() && (appData.IsDoubounceTimeElapsed() || appData.IsMaxWaitElapsed()))
 			{
 				appData.Save();
 			}
@@ -797,6 +804,13 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 	internal long SaveQueuedTimestamp { get; set; }
 
 	/// <summary>
+	/// Gets or sets the <see cref="Stopwatch.GetTimestamp"/> reading taken when the outstanding save was first
+	/// queued, that is by the <c>QueueSave</c> that found no save queued. Later queues leave it alone until a
+	/// <see cref="Save"/> writes the file.
+	/// </summary>
+	internal long FirstQueuedTimestamp { get; set; }
+
+	/// <summary>
 	/// Gets or sets a value indicating whether a save has been queued and not yet written.
 	/// </summary>
 	/// <remarks>
@@ -814,6 +828,12 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 	/// Gets the debounce time for saving the app data.
 	/// </summary>
 	internal TimeSpan SaveDebounceTime { get; } = TimeSpan.FromSeconds(3);
+
+	/// <summary>
+	/// Gets the longest <c>SaveIfRequired</c> holds back a queued save, measured from when it was first queued,
+	/// however often <c>QueueSave</c> is called again in the meantime.
+	/// </summary>
+	internal TimeSpan SaveMaxWaitTime { get; } = TimeSpan.FromSeconds(15);
 
 	/// <summary>
 	/// Gets a value indicating whether this instance has been registered for disposal when the process exits.
@@ -836,6 +856,15 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 		lock (Lock)
 		{
 			return HasQueuedSave;
+		}
+	}
+
+	internal bool IsMaxWaitElapsed()
+	{
+		lock (Lock)
+		{
+			double elapsedSeconds = (double)(Stopwatch.GetTimestamp() - FirstQueuedTimestamp) / Stopwatch.Frequency;
+			return elapsedSeconds > SaveMaxWaitTime.TotalSeconds;
 		}
 	}
 
