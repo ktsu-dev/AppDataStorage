@@ -319,6 +319,34 @@ public static class AppData
 	}
 
 	/// <summary>
+	/// Returns the file that <paramref name="filePath"/> finally names when it is a symbolic link, or
+	/// <paramref name="filePath"/> itself when it is not a link or does not exist.
+	/// </summary>
+	/// <remarks>
+	/// Keeping a settings file as a link into a dotfiles repository is a common Linux and macOS setup. A
+	/// save renames a newly written file over the settings file, and recovery moves an unreadable one aside,
+	/// so both must act on the file the link names: acting on the link would replace it with a regular
+	/// file, and the dotfiles copy would go stale without any error (ktsu-dev/AppDataStorage#381). A link
+	/// whose target is missing resolves to that target, so a save creates it, or fails if its directory is
+	/// missing, rather than replacing the link. The file system abstraction resolves links from .NET 6 on,
+	/// so the netstandard builds keep acting on the path as given.
+	/// </remarks>
+	/// <param name="filePath">The settings file path, which may be a link.</param>
+	/// <returns>The path of the file to read, write and archive.</returns>
+	internal static AbsoluteFilePath ResolveLinks(AbsoluteFilePath filePath)
+	{
+#if NET6_0_OR_GREATER
+		if (FileSystem.FileInfo.New(filePath).LinkTarget is not null
+			&& FileSystem.File.ResolveLinkTarget(filePath, returnFinalTarget: true) is IFileSystemInfo target)
+		{
+			return AbsoluteFilePath.Create(target.FullName);
+		}
+#endif
+
+		return filePath;
+	}
+
+	/// <summary>
 	/// Creates a temporary file path by appending a ".tmp" suffix to the specified file path.
 	/// </summary>
 	/// <param name="filePath">The original file path.</param>
@@ -347,14 +375,18 @@ public static class AppData
 		lock (AppData<T>.Lock)
 		{
 			EnsureDirectoryExists(appData.FilePath);
-			AbsoluteFilePath tempFilePath = MakeTempFilePath(appData.FilePath);
-			AbsoluteFilePath bkFilePath = MakeBackupFilePath(appData.FilePath);
-			WriteDurably(tempFilePath, text, modeSource: appData.FilePath);
+
+			// A symlinked settings file is written through the link, next to the file it names, so the link
+			// itself is never renamed over (ktsu-dev/AppDataStorage#381).
+			AbsoluteFilePath filePath = ResolveLinks(appData.FilePath);
+			AbsoluteFilePath tempFilePath = MakeTempFilePath(filePath);
+			AbsoluteFilePath bkFilePath = MakeBackupFilePath(filePath);
+			WriteDurably(tempFilePath, text, modeSource: filePath);
 
 			// With no main file, a backup is not a copy of anything about to be replaced: it is left over
 			// from an interrupted write, and may be the only copy of the user's last good data. Deleting
 			// it below would lose that data without trace, so it is archived instead.
-			if (!FileSystem.File.Exists(appData.FilePath) && FileSystem.File.Exists(bkFilePath))
+			if (!FileSystem.File.Exists(filePath) && FileSystem.File.Exists(bkFilePath))
 			{
 				_ = Archive(bkFilePath, string.Empty);
 			}
@@ -364,13 +396,13 @@ public static class AppData
 			// The main file is replaced in one step rather than deleted and then moved over, so it is
 			// never missing. Deleting it first also defeated ext4's auto_da_alloc, which flushes a file's
 			// data only when it is renamed over an existing file (ktsu-dev/AppDataStorage#325).
-			if (FileSystem.File.Exists(appData.FilePath))
+			if (FileSystem.File.Exists(filePath))
 			{
-				FileSystem.File.Replace(tempFilePath, appData.FilePath, bkFilePath);
+				FileSystem.File.Replace(tempFilePath, filePath, bkFilePath);
 			}
 			else
 			{
-				FileSystem.File.Move(tempFilePath, appData.FilePath);
+				FileSystem.File.Move(tempFilePath, filePath);
 			}
 
 			FileSystem.File.Delete(bkFilePath);
@@ -488,9 +520,13 @@ public static class AppData
 		lock (AppData<T>.Lock)
 		{
 			EnsureDirectoryExists(appData.FilePath);
+
+			// Recovery works beside the file a symlinked settings file names, so archiving or restoring
+			// never moves or replaces the link itself (ktsu-dev/AppDataStorage#381).
+			AbsoluteFilePath filePath = ResolveLinks(appData.FilePath);
 			try
 			{
-				string text = FileSystem.File.ReadAllText(appData.FilePath);
+				string text = FileSystem.File.ReadAllText(filePath);
 				if (!string.IsNullOrWhiteSpace(text))
 				{
 					return text;
@@ -500,7 +536,7 @@ public static class AppData
 				// with no data behind it. Reading that as "no settings" would let LoadOrCreate save
 				// defaults over it without trace, so it is archived as unreadable and the recovery
 				// candidates get their turn (ktsu-dev/AppDataStorage#325).
-				_ = Archive(appData.FilePath, ".empty");
+				_ = Archive(filePath, ".empty");
 			}
 			catch (FileNotFoundException)
 			{
@@ -512,8 +548,8 @@ public static class AppData
 			// the content of the save that was in flight, and the backup holding the content before
 			// it. The temp file is therefore the newer of the two candidates and is tried first;
 			// recovering the backup instead silently discards the newest save.
-			if (TryRestoreFrom(MakeTempFilePath(appData.FilePath), appData.FilePath)
-				|| TryRestoreFrom(MakeBackupFilePath(appData.FilePath), appData.FilePath))
+			if (TryRestoreFrom(MakeTempFilePath(filePath), filePath)
+				|| TryRestoreFrom(MakeBackupFilePath(filePath), filePath))
 			{
 				return ReadText(appData);
 			}
@@ -1001,7 +1037,7 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 				// read on Linux. It is usually the only copy of the user's data, since a
 				// successful save removes the backup, so it is archived rather than deleted. The
 				// retry then finds it missing and falls back to a temp or backup file, or defaults.
-				_ = AppData.Archive(newAppData.FilePath, ".corrupt");
+				_ = AppData.Archive(AppData.ResolveLinks(newAppData.FilePath), ".corrupt");
 				return LoadOrCreate(root, subdirectory, fileName);
 			}
 		}

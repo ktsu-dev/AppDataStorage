@@ -75,6 +75,7 @@ copy.Save();
 - `LoadOrCreate()` overloads support custom subdirectories and file names; `LoadOrCreateIn()` takes an absolute root directory
 - `Save()` reads the serialized document back before writing it and throws `JsonException` if it cannot, since `ReferenceHandler.Preserve` writes `$`-prefixed dictionary keys it then refuses to read. A hand-added top-level `"$schema"` is dropped before deserializing, so it loads rather than being archived as corrupt (ktsu-dev/AppDataStorage#376)
 - Corrupt file recovery: an unreadable, empty or missing main file falls back to `.tmp`, then `.bk`, then creates a fresh instance. An empty main file is archived as `.empty.<timestamp>`, not overwritten
+- A settings file that is a symlink (e.g. into a dotfiles repository) is resolved first (`ResolveLinks`, .NET 6+ builds): the save writes `.tmp`/`.bk` and replaces next to the file the link names, and recovery archives that file, so the link is never replaced by a regular file. A link to a missing file in an existing directory creates it; one into a missing directory fails with `DirectoryNotFoundException` and leaves the link alone (ktsu-dev/AppDataStorage#381)
 - Process exit handler ensures queued saves are flushed via `IDisposable`
 
 ### Testing
