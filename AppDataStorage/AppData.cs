@@ -638,7 +638,13 @@ public static class AppData
 			}
 
 			appData.HasQueuedSave = true;
-			appData.EnsureDisposeOnExit();
+
+			// While LoadOrCreate deserializes, the instance being built may yet fail partway and be
+			// dropped, so its exit hook waits until the load returns it (ktsu-dev/AppDataStorage#407).
+			if (!AppData<T>.IsDeserializingForLoad)
+			{
+				appData.EnsureDisposeOnExit();
+			}
 		}
 	}
 
@@ -784,6 +790,16 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 	// handler closing over this instance roots it until the process ends; without a reference to the
 	// exact delegate there is no way to unsubscribe, and disposing the instance would not release it.
 	private EventHandler? processExitHandler;
+
+	/// <summary>
+	/// Gets a value indicating whether <see cref="LoadOrCreate(AbsoluteDirectoryPath?, RelativeDirectoryPath?, FileName?)"/>
+	/// is deserializing a file on this thread. A save queued then does not hook process exit: if the file
+	/// fails partway, the half-built instance is dropped, and a hook would save its half-read values at exit
+	/// over the recovered file, or to the default path (ktsu-dev/AppDataStorage#407). The load hooks the
+	/// instance it returns instead.
+	/// </summary>
+	[field: ThreadStatic]
+	internal static bool IsDeserializingForLoad { get; private set; }
 
 	/// <summary>
 	/// Gets the file name for the app data file.
@@ -1082,11 +1098,28 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 
 			try
 			{
-				newAppData = JsonSerializer.Deserialize<T>(AppData.WithoutSchemaProperty(jsonString), AppData.JsonSerializerOptions)
-					?? throw new JsonException("Deserialized settings file to null.");
+				bool wasDeserializingForLoad = IsDeserializingForLoad;
+				IsDeserializingForLoad = true;
+				try
+				{
+					newAppData = JsonSerializer.Deserialize<T>(AppData.WithoutSchemaProperty(jsonString), AppData.JsonSerializerOptions)
+						?? throw new JsonException("Deserialized settings file to null.");
+				}
+				finally
+				{
+					IsDeserializingForLoad = wasDeserializingForLoad;
+				}
+
 				newAppData.Root = root;
 				newAppData.Subdirectory = subdirectory;
 				newAppData.FileNameOverride = fileName;
+
+				// A setter that queued a save while the file was read deferred its exit hook until now.
+				if (newAppData.HasQueuedSave)
+				{
+					newAppData.EnsureDisposeOnExit();
+				}
+
 				return newAppData;
 			}
 			catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException or NotSupportedException)
