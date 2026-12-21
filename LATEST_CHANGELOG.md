@@ -1,8 +1,6 @@
-## v1.19.6 (patch)
+## v1.19.7-pre.1 (prerelease)
 
-Changes since v1.19.5:
+Changes since v1.19.6:
 
-- Save a queued save within 15 seconds however often it is queued again [patch] (Claude)
-- Discard Save()'s read-back copy without saving it [patch] (Claude)
-- [patch] Write a symlinked settings file through its link (Claude)
+- Bump the ktsu group with 3 updates (dependabot[bot])
 
