@@ -4,8 +4,8 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="ktsu.Semantics.Paths" Version="6.0.4" />
-    <PackageVersion Include="ktsu.RoundTripStringJsonConverter" Version="1.0.81" />
+    <PackageVersion Include="ktsu.Semantics.Paths" Version="6.0.5" />
+    <PackageVersion Include="ktsu.RoundTripStringJsonConverter" Version="1.0.82" />
     <PackageVersion Include="ktsu.CaseConverter" Version="1.9.5" />
     <PackageVersion Include="Polyfill" Version="12.0.0" />
     <PackageVersion Include="System.Memory" Version="4.6.3" />
@@ -13,7 +13,7 @@
     <PackageVersion Include="TestableIO.System.IO.Abstractions" Version="23.1.1" />
     <PackageVersion Include="TestableIO.System.IO.Abstractions.TestingHelpers" Version="23.1.1" />
     <PackageVersion Include="TestableIO.System.IO.Abstractions.Wrappers" Version="23.1.1" />
-    <PackageVersion Include="ktsu.Semantics.Strings" Version="6.0.4" />
+    <PackageVersion Include="ktsu.Semantics.Strings" Version="6.0.5" />
     <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <PackageVersion Include="Testably.Abstractions.FileSystem.Interface" Version="11.1.0" />
   </ItemGroup>
