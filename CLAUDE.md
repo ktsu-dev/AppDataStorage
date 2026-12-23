@@ -77,6 +77,7 @@ copy.Save();
 - Corrupt file recovery: an unreadable, empty or missing main file falls back to `.tmp`, then `.bk`, then creates a fresh instance. An empty main file is archived as `.empty.<timestamp>`, not overwritten
 - A settings file that is a symlink (e.g. into a dotfiles repository) is resolved first (`ResolveLinks`, .NET 6+ builds): the save writes `.tmp`/`.bk` and replaces next to the file the link names, and recovery archives that file, so the link is never replaced by a regular file. A link to a missing file in an existing directory creates it; one into a missing directory fails with `DirectoryNotFoundException` and leaves the link alone (ktsu-dev/AppDataStorage#381)
 - Process exit handler ensures queued saves are flushed via `IDisposable`
+- `Dispose()` on the `Get()` singleton only flushes. It keeps the process-exit handler and does not mark the instance disposed, so one consumer disposing the shared instance cannot stop later queued saves from being written (ktsu-dev/AppDataStorage#379). Other instances unhook the handler on dispose so they can be collected (#311)
 
 ### Testing
 

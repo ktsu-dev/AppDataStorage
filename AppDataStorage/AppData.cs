@@ -938,6 +938,11 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 	}
 
 	/// <summary>
+	/// Gets a value indicating whether this is the instance <see cref="Get"/> returns.
+	/// </summary>
+	private bool IsGetSingleton => InternalState.IsValueCreated && ReferenceEquals(InternalState.Value, this);
+
+	/// <summary>
 	/// Ensures that the app data instance is disposed when the application exits.
 	/// Dispose will save the app data if an outstanding save is queued.
 	/// </summary>
@@ -996,6 +1001,17 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 					Save();
 				}
 
+				// The Get() singleton is shared by the whole process, so one consumer disposing it
+				// (a `using var settings = X.Get();`, a DI container, a test fixture) must not stop
+				// it saving for everyone else. Disposing it only flushes: it keeps its process-exit
+				// handler and stays usable, so a later QueueSave() is still written at exit and a
+				// later Dispose() still flushes (ktsu-dev/AppDataStorage#379). Keeping the handler
+				// roots nothing new, because the Lazy already holds the singleton for the process.
+				if (IsGetSingleton)
+				{
+					return;
+				}
+
 				// Release the process-exit root. Unconditional rather than under `disposing`, because
 				// it touches only AppDomain.CurrentDomain, which outlives every instance and is safe
 				// to reach from a finalizer. IsDisposeRegistered deliberately stays true: it records
@@ -1015,6 +1031,11 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 	/// <summary>
 	/// Disposes the app data instance, saving it if required.
 	/// </summary>
+	/// <remarks>
+	/// Disposing the instance <see cref="Get"/> returns only writes any queued save. That instance is
+	/// shared by the whole process, so it keeps working afterwards: later queued saves are still
+	/// flushed when the process exits, or by another <see cref="Dispose()"/>.
+	/// </remarks>
 	public void Dispose()
 	{
 		// Do not change this code. Put cleanup code in 'Dispose(bool disposing)' method

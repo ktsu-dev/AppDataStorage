@@ -237,7 +237,7 @@ Base class for app data storage. Inherit from this class to create persistable d
 | `Save()` | `void` | Serializes and saves the app data to its JSON file |
 | `QueueSave()` | `void` | Queues a debounced save for the singleton instance |
 | `SaveIfRequired()` | `void` | Saves the singleton instance if the debounce threshold has elapsed |
-| `Dispose()` | `void` | Disposes the instance, flushing any queued saves |
+| `Dispose()` | `void` | Disposes the instance, flushing any queued saves. On the `Get()` instance it only flushes: that instance stays usable, and later queued saves are still flushed at exit |
 
 ## Contributing
 

@@ -733,6 +733,48 @@ public sealed class AppDataTests
 		Assert.IsTrue(appData.IsDisposeRegistered, "IsDisposeRegistered should remain true after multiple disposals.");
 	}
 
+	internal sealed class DisposedSingletonAppData : AppData<DisposedSingletonAppData>
+	{
+		public string Data { get; set; } = string.Empty;
+	}
+
+	internal sealed class ExitFlushSingletonAppData : AppData<ExitFlushSingletonAppData>
+	{
+		public string Data { get; set; } = string.Empty;
+	}
+
+	// ktsu-dev/AppDataStorage#379: Get() returns a process-wide singleton, so one consumer disposing it
+	// must not stop later changes from being saved.
+	[TestMethod]
+	public void TestDisposingTheGetSingletonTwiceWritesTheSecondChange()
+	{
+		DisposedSingletonAppData settings = DisposedSingletonAppData.Get();
+		settings.Data = "first";
+		settings.QueueSave();
+		settings.Dispose();
+
+		settings.Data = "second";
+		settings.QueueSave();
+		settings.Dispose();
+
+		DisposedSingletonAppData? onDisk = JsonSerializer.Deserialize<DisposedSingletonAppData>(AppData.FileSystem.File.ReadAllText(settings.FilePath), AppData.JsonSerializerOptions);
+		Assert.AreEqual("second", onDisk?.Data, "A change queued after the singleton was disposed must be written by the next Dispose().");
+	}
+
+	[TestMethod]
+	public void TestTheGetSingletonKeepsItsProcessExitFlushAfterDispose()
+	{
+		ExitFlushSingletonAppData settings = ExitFlushSingletonAppData.Get();
+		settings.Data = "first";
+		settings.QueueSave();
+		settings.Dispose();
+
+		settings.Data = "second";
+		settings.QueueSave();
+
+		Assert.IsTrue(settings.IsProcessExitHooked, "A change queued after the singleton was disposed must still be flushed when the process exits.");
+	}
+
 	// Kept out of the test body so the instance cannot survive in a local slot the JIT has not yet
 	// reported dead, which would make the weak reference stay alive for reasons unrelated to the
 	// event handler.
