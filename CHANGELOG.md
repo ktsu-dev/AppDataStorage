@@ -1,3 +1,16 @@
+## v1.19.7 (patch)
+
+Changes since v1.19.6:
+
+- Leave a half-read settings copy unhooked from process exit [patch] (Claude)
+- Keep one failed exit save from dropping the others [patch] (Claude)
+
+## v1.19.7-pre.2 (prerelease)
+
+Changes since v1.19.7-pre.1:
+
+- Bump Polyfill from 12.0.0 to 12.1.0 (dependabot[bot])
+
 ## v1.19.7-pre.1 (prerelease)
 
 Changes since v1.19.6:

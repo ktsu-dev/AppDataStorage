@@ -638,7 +638,13 @@ public static class AppData
 			}
 
 			appData.HasQueuedSave = true;
-			appData.EnsureDisposeOnExit();
+
+			// While LoadOrCreate deserializes, the instance being built may yet fail partway and be
+			// dropped, so its exit hook waits until the load returns it (ktsu-dev/AppDataStorage#407).
+			if (!AppData<T>.IsDeserializingForLoad)
+			{
+				appData.EnsureDisposeOnExit();
+			}
 		}
 	}
 
@@ -784,6 +790,16 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 	// handler closing over this instance roots it until the process ends; without a reference to the
 	// exact delegate there is no way to unsubscribe, and disposing the instance would not release it.
 	private EventHandler? processExitHandler;
+
+	/// <summary>
+	/// Gets a value indicating whether <see cref="LoadOrCreate(AbsoluteDirectoryPath?, RelativeDirectoryPath?, FileName?)"/>
+	/// is deserializing a file on this thread. A save queued then does not hook process exit: if the file
+	/// fails partway, the half-built instance is dropped, and a hook would save its half-read values at exit
+	/// over the recovered file, or to the default path (ktsu-dev/AppDataStorage#407). The load hooks the
+	/// instance it returns instead.
+	/// </summary>
+	[field: ThreadStatic]
+	internal static bool IsDeserializingForLoad { get; private set; }
 
 	/// <summary>
 	/// Gets the file name for the app data file.
@@ -953,9 +969,29 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 			if (!IsDisposeRegistered)
 			{
 				IsDisposeRegistered = true;
-				processExitHandler = (sender, e) => Dispose();
+				processExitHandler = (sender, e) => OnProcessExit();
 				AppDomain.CurrentDomain.ProcessExit += processExitHandler;
 			}
+		}
+	}
+
+	/// <summary>
+	/// The process-exit callback: disposes the instance, saving it if a save is queued. A failed save is
+	/// reported through <see cref="Trace"/> rather than thrown: <see cref="AppDomain.ProcessExit"/> is one
+	/// multicast delegate, so an exception here would crash the process and skip the handlers of every
+	/// instance registered after this one (ktsu-dev/AppDataStorage#352). An explicit <see cref="Dispose()"/>
+	/// still throws.
+	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Any exception escaping a ProcessExit handler crashes the process and drops the other instances' saves.")]
+	internal void OnProcessExit()
+	{
+		try
+		{
+			Dispose();
+		}
+		catch (Exception ex)
+		{
+			Trace.TraceError($"{typeof(T).Name}: the queued save could not be written at process exit: {ex}");
 		}
 	}
 
@@ -996,34 +1032,39 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 		{
 			if (!disposedValue)
 			{
-				if (disposing && IsSaveQueued())
+				try
 				{
-					Save();
+					if (disposing && IsSaveQueued())
+					{
+						Save();
+					}
 				}
-
-				// The Get() singleton is shared by the whole process, so one consumer disposing it
-				// (a `using var settings = X.Get();`, a DI container, a test fixture) must not stop
-				// it saving for everyone else. Disposing it only flushes: it keeps its process-exit
-				// handler and stays usable, so a later QueueSave() is still written at exit and a
-				// later Dispose() still flushes (ktsu-dev/AppDataStorage#379). Keeping the handler
-				// roots nothing new, because the Lazy already holds the singleton for the process.
-				if (IsGetSingleton)
+				finally
 				{
-					return;
-				}
+					// The Get() singleton is shared by the whole process, so one consumer disposing it
+					// (a `using var settings = X.Get();`, a DI container, a test fixture) must not stop
+					// it saving for everyone else. Disposing it only flushes: it keeps its process-exit
+					// handler and stays usable, so a later QueueSave() is still written at exit and a
+					// later Dispose() still flushes (ktsu-dev/AppDataStorage#379). Keeping the handler
+					// roots nothing new, because the Lazy already holds the singleton for the process.
+					if (!IsGetSingleton)
+					{
+						// Release the process-exit root, even when the save threw, so a failed save does not
+						// leave the instance rooted for its lifetime (ktsu-dev/AppDataStorage#352).
+						// Unconditional rather than under `disposing`, because it touches only
+						// AppDomain.CurrentDomain, which outlives every instance and is safe to reach from a
+						// finalizer. IsDisposeRegistered deliberately stays true: it records that this
+						// instance has been registered, and leaving it set stops a later EnsureDisposeOnExit
+						// re-rooting an already-disposed instance.
+						if (processExitHandler is not null)
+						{
+							AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
+							processExitHandler = null;
+						}
 
-				// Release the process-exit root. Unconditional rather than under `disposing`, because
-				// it touches only AppDomain.CurrentDomain, which outlives every instance and is safe
-				// to reach from a finalizer. IsDisposeRegistered deliberately stays true: it records
-				// that this instance has been registered, and leaving it set stops a later
-				// EnsureDisposeOnExit re-rooting an already-disposed instance.
-				if (processExitHandler is not null)
-				{
-					AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
-					processExitHandler = null;
+						disposedValue = true;
+					}
 				}
-
-				disposedValue = true;
 			}
 		}
 	}
@@ -1103,11 +1144,28 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 
 			try
 			{
-				newAppData = JsonSerializer.Deserialize<T>(AppData.WithoutSchemaProperty(jsonString), AppData.JsonSerializerOptions)
-					?? throw new JsonException("Deserialized settings file to null.");
+				bool wasDeserializingForLoad = IsDeserializingForLoad;
+				IsDeserializingForLoad = true;
+				try
+				{
+					newAppData = JsonSerializer.Deserialize<T>(AppData.WithoutSchemaProperty(jsonString), AppData.JsonSerializerOptions)
+						?? throw new JsonException("Deserialized settings file to null.");
+				}
+				finally
+				{
+					IsDeserializingForLoad = wasDeserializingForLoad;
+				}
+
 				newAppData.Root = root;
 				newAppData.Subdirectory = subdirectory;
 				newAppData.FileNameOverride = fileName;
+
+				// A setter that queued a save while the file was read deferred its exit hook until now.
+				if (newAppData.HasQueuedSave)
+				{
+					newAppData.EnsureDisposeOnExit();
+				}
+
 				return newAppData;
 			}
 			catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException or NotSupportedException)
