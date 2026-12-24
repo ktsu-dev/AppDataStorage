@@ -1,7 +1,6 @@
-## v1.19.7 (patch)
+## v1.19.8-pre.1 (prerelease)
 
-Changes since v1.19.6:
+Changes since v1.19.7:
 
-- Leave a half-read settings copy unhooked from process exit [patch] (Claude)
-- Keep one failed exit save from dropping the others [patch] (Claude)
+- Bump the ktsu group with 10 updates (dependabot[bot])
 
