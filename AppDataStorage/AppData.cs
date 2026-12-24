@@ -948,9 +948,29 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 			if (!IsDisposeRegistered)
 			{
 				IsDisposeRegistered = true;
-				processExitHandler = (sender, e) => Dispose();
+				processExitHandler = (sender, e) => OnProcessExit();
 				AppDomain.CurrentDomain.ProcessExit += processExitHandler;
 			}
+		}
+	}
+
+	/// <summary>
+	/// The process-exit callback: disposes the instance, saving it if a save is queued. A failed save is
+	/// reported through <see cref="Trace"/> rather than thrown: <see cref="AppDomain.ProcessExit"/> is one
+	/// multicast delegate, so an exception here would crash the process and skip the handlers of every
+	/// instance registered after this one (ktsu-dev/AppDataStorage#352). An explicit <see cref="Dispose()"/>
+	/// still throws.
+	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Any exception escaping a ProcessExit handler crashes the process and drops the other instances' saves.")]
+	internal void OnProcessExit()
+	{
+		try
+		{
+			Dispose();
+		}
+		catch (Exception ex)
+		{
+			Trace.TraceError($"{typeof(T).Name}: the queued save could not be written at process exit: {ex}");
 		}
 	}
 
@@ -991,23 +1011,30 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 		{
 			if (!disposedValue)
 			{
-				if (disposing && IsSaveQueued())
+				try
 				{
-					Save();
+					if (disposing && IsSaveQueued())
+					{
+						Save();
+					}
 				}
-
-				// Release the process-exit root. Unconditional rather than under `disposing`, because
-				// it touches only AppDomain.CurrentDomain, which outlives every instance and is safe
-				// to reach from a finalizer. IsDisposeRegistered deliberately stays true: it records
-				// that this instance has been registered, and leaving it set stops a later
-				// EnsureDisposeOnExit re-rooting an already-disposed instance.
-				if (processExitHandler is not null)
+				finally
 				{
-					AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
-					processExitHandler = null;
-				}
+					// Release the process-exit root, even when the save threw, so a failed save does not
+					// leave the instance rooted for its lifetime (ktsu-dev/AppDataStorage#352).
+					// Unconditional rather than under `disposing`, because it touches only
+					// AppDomain.CurrentDomain, which outlives every instance and is safe to reach from a
+					// finalizer. IsDisposeRegistered deliberately stays true: it records that this
+					// instance has been registered, and leaving it set stops a later EnsureDisposeOnExit
+					// re-rooting an already-disposed instance.
+					if (processExitHandler is not null)
+					{
+						AppDomain.CurrentDomain.ProcessExit -= processExitHandler;
+						processExitHandler = null;
+					}
 
-				disposedValue = true;
+					disposedValue = true;
+				}
 			}
 		}
 	}
