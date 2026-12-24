@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="ktsu.Semantics.Paths" Version="6.0.5" />
-    <PackageVersion Include="ktsu.RoundTripStringJsonConverter" Version="1.0.82" />
+    <PackageVersion Include="ktsu.RoundTripStringJsonConverter" Version="1.0.83" />
     <PackageVersion Include="ktsu.CaseConverter" Version="1.9.5" />
     <PackageVersion Include="Polyfill" Version="12.1.0" />
     <PackageVersion Include="System.Memory" Version="4.6.3" />
