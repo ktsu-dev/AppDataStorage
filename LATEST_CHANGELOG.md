@@ -1,6 +1,7 @@
-## v1.19.8-pre.1 (prerelease)
+## v1.19.8 (patch)
 
 Changes since v1.19.7:
 
-- Bump the ktsu group with 10 updates (dependabot[bot])
+- Merge main into claude/appdatastorage-379-singleton-dispose (Claude)
+- Keep the Get() singleton saving after it is disposed [patch] (Claude)
 
