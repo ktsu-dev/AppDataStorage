@@ -1,7 +1,8 @@
-## v1.19.8 (patch)
+## v1.19.9-pre.1 (prerelease)
 
-Changes since v1.19.7:
+Changes since v1.19.8:
 
-- Merge main into claude/appdatastorage-379-singleton-dispose (Claude)
-- Keep the Get() singleton saving after it is disposed [patch] (Claude)
+- Bump Polyfill from 12.1.0 to 12.2.0 (dependabot[bot])
+- Bump the ktsu group with 2 updates (dependabot[bot])
+- Pin ktsu SDKs to one version (github-actions[bot])
 
