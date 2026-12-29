@@ -1030,6 +1030,17 @@ public abstract class AppData<T>() : IDisposable where T : AppData<T>, IDisposab
 	{
 		lock (Lock)
 		{
+			// Get() stays available to other consumers after this caller releases it.
+			if (disposing && InternalState.IsValueCreated && ReferenceEquals(this, InternalState.Value))
+			{
+				if (IsSaveQueued())
+				{
+					Save();
+				}
+
+				return;
+			}
+
 			if (!disposedValue)
 			{
 				try
